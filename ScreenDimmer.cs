@@ -398,85 +398,164 @@ namespace ScreenDimmer
 
             Text = "Screen Dimmer";
             Icon = icon;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.Sizable;   // edges can be dragged
             MaximizeBox = false;
             MinimizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
+            // Layout is measured from the real font and control sizes at the
+            // current DPI, so no extra auto-scaling is applied on top of it.
+            AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Segoe UI", 9f);
-            AutoScaleDimensions = new SizeF(96f, 96f);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(392, 410);
 
-            chkEnabled = new CheckBox { Text = "Dimmer on", Location = new Point(14, 12), AutoSize = true };
+            int em = Font.Height;    // height of one line of text, in real pixels
+            int gap = em / 2;
+
+            var root = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                AutoScroll = true,   // safety net: scroll rather than ever clip
+                Padding = new Padding(em, gap, em, gap)
+            };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+
+            // --- on/off ---
+            chkEnabled = new CheckBox { Text = "Dimmer on", AutoSize = true, Margin = new Padding(0, gap, 0, 0) };
             chkEnabled.Font = new Font(Font, FontStyle.Bold);
             chkEnabled.CheckedChanged += delegate { if (!syncing) { app.Settings.Enabled = chkEnabled.Checked; app.Apply(); } };
+            AddRow(root, chkEnabled);
 
-            lblDim = new Label { Location = new Point(14, 46), AutoSize = true };
+            // --- dimming ---
+            lblDim = new Label { AutoSize = true, Margin = new Padding(0, em, 0, 0) };
+            AddRow(root, lblDim);
             trkDim = new TrackBar
             {
-                Location = new Point(10, 66), Width = 372, Minimum = 0, Maximum = Settings.MaxDim,
-                TickFrequency = 10, SmallChange = 1, LargeChange = 5
+                Minimum = 0, Maximum = Settings.MaxDim, TickFrequency = 10, SmallChange = 1, LargeChange = 5,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0)
             };
             trkDim.ValueChanged += delegate { if (!syncing) { app.Settings.Dim = trkDim.Value; app.Settings.Enabled = true; app.Apply(); } };
+            AddRow(root, trkDim);
 
-            var lblColor = new Label { Text = "Tint color", Location = new Point(14, 120), AutoSize = true };
-            swatch = new Panel { Location = new Point(16, 142), Size = new Size(36, 28), BorderStyle = BorderStyle.FixedSingle };
+            // --- tint color ---
+            AddRow(root, new Label { Text = "Tint color", AutoSize = true, Margin = new Padding(0, gap, 0, 0) });
+            var colorRow = new FlowLayoutPanel
+            {
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0)
+            };
+            var presets = new[]
+            {
+                MakePreset("Warm", Color.FromArgb(255, 147, 41), em),
+                MakePreset("Amber", Color.FromArgb(255, 100, 0), em),
+                MakePreset("Red", Color.FromArgb(255, 30, 0), em),
+                MakeButton("Custom…", em)
+            };
+            presets[3].Click += delegate { PickCustomColor(); };
+            int btnHeight = presets[0].GetPreferredSize(Size.Empty).Height;
+            swatch = new Panel
+            {
+                Size = new Size(em * 2, btnHeight - 2), BorderStyle = BorderStyle.FixedSingle,
+                Margin = new Padding(0, 4, gap, 4)
+            };
+            colorRow.Controls.Add(swatch);
+            colorRow.Controls.AddRange(presets);
+            AddRow(root, colorRow);
 
-            int x = 62;
-            AddPreset("Warm", Color.FromArgb(255, 147, 41), ref x);
-            AddPreset("Amber", Color.FromArgb(255, 100, 0), ref x);
-            AddPreset("Red", Color.FromArgb(255, 30, 0), ref x);
-            var btnCustom = new Button { Text = "Custom…", Location = new Point(x, 142), Size = new Size(80, 28) };
-            btnCustom.Click += delegate { PickCustomColor(); };
-
-            lblTint = new Label { Location = new Point(14, 184), AutoSize = true };
+            // --- tint amount ---
+            lblTint = new Label { AutoSize = true, Margin = new Padding(0, em, 0, 0) };
+            AddRow(root, lblTint);
+            AddRow(root, new Label
+            {
+                Text = "0% gives plain gray dimming; higher adds more of the tint color.",
+                AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 2, 0, 0)
+            });
             trkTint = new TrackBar
             {
-                Location = new Point(10, 204), Width = 372, Minimum = 0, Maximum = 100,
-                TickFrequency = 10, SmallChange = 1, LargeChange = 10
+                Minimum = 0, Maximum = 100, TickFrequency = 10, SmallChange = 1, LargeChange = 10,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0)
             };
             trkTint.ValueChanged += delegate { if (!syncing) { app.Settings.TintAmount = trkTint.Value; app.Apply(); } };
+            AddRow(root, trkTint);
 
-            chkStartup = new CheckBox { Text = "Start with Windows", Location = new Point(14, 258), AutoSize = true };
+            // --- startup ---
+            chkStartup = new CheckBox { Text = "Start with Windows", AutoSize = true, Margin = new Padding(0, gap, 0, 0) };
             chkStartup.CheckedChanged += delegate
             {
                 if (syncing) return;
                 try { Startup.Set(chkStartup.Checked); }
                 catch (Exception ex) { MessageBox.Show(this, "Couldn't change the startup setting:\n" + ex.Message, "Screen Dimmer"); }
             };
+            AddRow(root, chkStartup);
 
-            var lblKeys = new Label
+            // --- hotkey help ---
+            AddRow(root, new Label
             {
-                Location = new Point(14, 290), Size = new Size(366, 72),
-                ForeColor = SystemColors.GrayText,
+                AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, em, 0, 0),
                 Text = "Hotkeys (work anywhere):\n" +
                        "    Dimmer:  Ctrl + Alt + Page Down\n" +
                        "    Brighter:  Ctrl + Alt + Page Up\n" +
                        "    On / off:  Ctrl + Alt + Home"
-            };
+            });
 
-            var btnDefaults = new Button { Text = "Defaults", Location = new Point(14, 370), Size = new Size(90, 28) };
+            // --- filler row soaks up extra height when the window is enlarged ---
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            root.Controls.Add(new Panel { Size = Size.Empty, Margin = new Padding(0) });
+
+            // --- buttons ---
+            var buttons = new TableLayoutPanel
+            {
+                ColumnCount = 2, RowCount = 1, AutoSize = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, em, 0, 0)
+            };
+            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            var btnDefaults = MakeButton("Defaults", em);
+            btnDefaults.Anchor = AnchorStyles.Left;
+            btnDefaults.Margin = new Padding(0);
             btnDefaults.Click += delegate { app.Settings.ResetToDefaults(); app.Apply(); };
-            var btnClose = new Button { Text = "Close", Location = new Point(290, 370), Size = new Size(90, 28) };
+            var btnClose = MakeButton("Close", em);
+            btnClose.Anchor = AnchorStyles.Right;
+            btnClose.Margin = new Padding(0);
             btnClose.Click += delegate { Hide(); };
+            buttons.Controls.Add(btnDefaults, 0, 0);
+            buttons.Controls.Add(btnClose, 1, 0);
+            AddRow(root, buttons);
             CancelButton = btnClose;
 
-            Controls.AddRange(new Control[]
-            {
-                chkEnabled, lblDim, trkDim, lblColor, swatch, btnCustom,
-                lblTint, trkTint, chkStartup, lblKeys, btnDefaults, btnClose
-            });
+            Controls.Add(root);
 
             app.Changed += OnAppChanged;
             SyncFromSettings();
+
+            // Size the window to fit everything, and never let it shrink below that.
+            // (Padding is added explicitly; a few spare pixels are better than clipping.)
+            Size pref = root.GetPreferredSize(Size.Empty);
+            ClientSize = new Size(
+                Math.Max(pref.Width + root.Padding.Horizontal, em * 26),
+                pref.Height + root.Padding.Vertical + gap);
+            MinimumSize = Size;
         }
 
-        void AddPreset(string name, Color color, ref int x)
+        static void AddRow(TableLayoutPanel table, Control c)
         {
-            var b = new Button { Text = name, Location = new Point(x, 142), Size = new Size(74, 28) };
+            table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            table.Controls.Add(c);
+        }
+
+        static Button MakeButton(string text, int em)
+        {
+            return new Button
+            {
+                Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly,
+                MinimumSize = new Size(em * 5, 0), Padding = new Padding(em / 3, 2, em / 3, 2)
+            };
+        }
+
+        Button MakePreset(string name, Color color, int em)
+        {
+            Button b = MakeButton(name, em);
             b.Click += delegate { SetTint(color); };
-            Controls.Add(b);
-            x += 80;
+            return b;
         }
 
         void SetTint(Color c)
@@ -510,7 +589,7 @@ namespace ScreenDimmer
                 trkDim.Value = s.Dim;
                 trkTint.Value = s.TintAmount;
                 lblDim.Text = "Dimming: " + s.Dim + "%";
-                lblTint.Text = "Tint amount: " + s.TintAmount + "%   (0% = plain dimming, no color)";
+                lblTint.Text = "Tint amount: " + s.TintAmount + "%";
                 swatch.BackColor = s.Tint;
                 bool startup = false;
                 try { startup = Startup.IsEnabled(); } catch { }
